@@ -2,13 +2,14 @@ name: Keep Streamlit App Awake
 
 on:
   schedule:
-    # 6시간마다 자동 실행 (예: 0시, 6시, 12시, 18시)
-    - cron: '0 */6 * * *'
-  workflow_dispatch: # 내가 원할 때 수동으로 테스트해 볼 수 있는 버튼 추가
+    # 6시간마다 자동 실행 (UTC 기준 0, 6, 12, 18시 -> 한국 시간 KST 9, 15, 21, 3시)
+    - cron: '0 */4 * * *'
+  workflow_dispatch: # 수동 실행 버튼
 
 jobs:
   wake-up:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -22,23 +23,32 @@ jobs:
 
       - name: Visit Streamlit App
         run: |
-          python -c "
+          python - << 'EOF'
           from playwright.sync_api import sync_playwright
           import time
 
+          url = "https://interstellaaichatbot-vdfezfgxret2ayhymnaeg6.streamlit.app/"
+
           with sync_playwright() as p:
-              browser = p.chromium.launch()
+              browser = p.chromium.launch(headless=True)
               page = browser.new_page()
-              page.goto('https://interstellaaichatbot-vdfezfgxret2ayhymnaeg6.streamlit.app/')
-              
-              # 앱이 잠들어 있을 경우 깨우기 버튼 자동 클릭
+              page.set_default_timeout(30000)
+
+              page.goto(url, wait_until="domcontentloaded")
+              time.sleep(5)
+
+              # 절전 화면의 깨우기 버튼 클릭 시도
               try:
-                  button = page.get_by_role('button', name='Yes, get this app back up!')
-                  if button.is_visible(timeout=5000):
+                  button = page.get_by_role("button", name="Yes, get this app back up!")
+                  if button.is_visible(timeout=10000):
                       button.click()
-              except:
-                  pass
-                  
-              time.sleep(15) # 앱 화면이 완전히 켜질 때까지 15초 대기
+                      print("Clicked wake-up button.")
+                      time.sleep(20)
+              except Exception as e:
+                  print(f"Wake-up button not shown or already awake: {e}")
+
+              # 앱이 완전히 올라올 때까지 추가 대기
+              time.sleep(15)
+              print("Page title:", page.title())
               browser.close()
-          "
+          EOF
