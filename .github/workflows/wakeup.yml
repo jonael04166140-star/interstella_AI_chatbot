@@ -3,7 +3,7 @@ name: Keep Streamlit App Awake
 on:
   schedule:
     # 6시간마다 자동 실행 (UTC 기준 0시, 6시, 12시, 18시)
-    - cron: '0 */6 * * *'
+    - cron: '0 */4 * * *'
   workflow_dispatch: # 내가 원할 때 수동으로 테스트해 볼 수 있는 버튼 추가
 
 jobs:
