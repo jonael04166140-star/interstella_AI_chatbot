@@ -24,7 +24,20 @@ service_headers = {
     "Content-Type": "application/json",
 }
 
-st.set_page_config(page_title=" 산청고 AI 챗봇 밀키웨이", page_icon="🤖")
+st.set_page_config(
+    page_title="밀키웨이 · 산청고 AI 챗봇",
+    page_icon="🤖",
+    layout="centered",
+    initial_sidebar_state="collapsed",
+)
+
+# 💡 [사이트 UI] 첫 화면의 '빠른 질문' 버튼 목록
+QUICK_PROMPTS = [
+    "오늘 급식 뭐야?",
+    "오늘 날씨 어때?",
+    "1학년 1반 오늘 시간표 알려줘",
+    "오늘 무슨 요일이야?",
+]
 
 # messages 항목: {"role", "content", "feedback"(dict|None), "voted"(None|"up"|"down"), "detail_done"(bool)}
 #   💡 [RLHF 변경] 평가 정보(feedback)는 이제 '답변 메시지마다' 따로 저장됩니다.
@@ -53,6 +66,216 @@ if "latest_feedback" not in st.session_state:
 if "pending_detail" not in st.session_state:
     # 💡 '자세한 대답' 버튼을 누른 메시지의 인덱스. 다음 렌더링에서 처리합니다.
     st.session_state.pending_detail = None
+if "pending_prompt" not in st.session_state:
+    # 💡 [사이트 UI] 첫 화면의 '빠른 질문' 버튼을 누르면 그 질문을 여기 담아두고,
+    # 다음 실행에서 사용자가 직접 입력한 것처럼 처리합니다.
+    st.session_state.pending_prompt = None
+
+
+# ==========================================
+# 🎨 [사이트 UI] 전체 디자인 (CSS)
+#   - Streamlit 기본 상단바/메뉴/푸터를 숨기고, 고정 내비게이션 바를 직접 그립니다.
+#   - 무채색(흑백 회색) 디자인이며, 기기의 라이트/다크 모드 설정을 그대로 따라갑니다.
+#   - 내 질문은 오른쪽 회색 말풍선, 챗봇 답변은 말풍선 없이 본문처럼 보여줍니다.
+# ==========================================
+SITE_CSS = """
+<style>
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");
+
+/* 라이트 모드 기본값 */
+:root {
+    --mw-bg: #FFFFFF;
+    --mw-nav-bg: rgba(255, 255, 255, 0.88);
+    --mw-surface: #F5F5F5;
+    --mw-surface-hover: #EBEBEB;
+    --mw-border: #E5E5E5;
+    --mw-text: #171717;
+    --mw-muted: #737373;
+    --mw-width: 760px;
+}
+/* 다크 모드: 기기(브라우저) 설정을 따라갑니다 */
+@media (prefers-color-scheme: dark) {
+    :root {
+        --mw-bg: #0A0A0A;
+        --mw-nav-bg: rgba(10, 10, 10, 0.88);
+        --mw-surface: #1A1A1A;
+        --mw-surface-hover: #242424;
+        --mw-border: #2A2A2A;
+        --mw-text: #EDEDED;
+        --mw-muted: #A3A3A3;
+    }
+}
+
+html, body, .stApp, .stMarkdown, button, input, textarea {
+    font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
+                 "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+}
+
+/* ---------- Streamlit 기본 장식 숨기기 ---------- */
+header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"],
+[data-testid="stStatusWidget"], [data-testid="stSidebarCollapsedControl"],
+.stDeployButton, #MainMenu, footer, [class*="viewerBadge"] {
+    display: none !important;
+}
+
+/* ---------- 본문 폭 ---------- */
+.block-container, [data-testid="stMainBlockContainer"] {
+    max-width: var(--mw-width) !important;
+    padding-top: 5.25rem !important;
+    padding-bottom: 6rem !important;
+}
+
+/* ---------- 상단 내비게이션 바 ---------- */
+.mw-nav {
+    position: fixed; top: 0; left: 0; right: 0; height: 60px; z-index: 999;
+    background: var(--mw-nav-bg);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--mw-border);
+}
+.mw-nav-inner {
+    max-width: var(--mw-width); height: 100%; margin: 0 auto; padding: 0 1rem;
+    display: flex; align-items: center;
+}
+.mw-brand { display: flex; align-items: baseline; gap: .6rem; color: var(--mw-text); }
+.mw-brand-name { font-weight: 700; font-size: 1.05rem; letter-spacing: -.01em; }
+.mw-brand-sub { font-size: .8rem; color: var(--mw-muted); }
+
+/* '새 대화' 버튼은 진짜 Streamlit 버튼을 내비게이션 바 위치로 띄워서 올립니다 */
+.st-key-new_chat {
+    position: fixed !important; top: 12px; z-index: 1000; width: auto !important;
+    right: max(1rem, calc((100vw - var(--mw-width)) / 2 + 1rem));
+}
+.st-key-new_chat button {
+    min-height: 0 !important; padding: .38rem .9rem !important; border-radius: 8px !important;
+    background: transparent !important; border: 1px solid var(--mw-border) !important;
+    color: var(--mw-text) !important; box-shadow: none !important;
+}
+.st-key-new_chat button:hover { background: var(--mw-surface) !important; }
+.st-key-new_chat button p { font-size: .85rem !important; font-weight: 500; }
+
+/* ---------- 첫 화면(랜딩) ---------- */
+.mw-hero { padding: 3rem 0 .25rem; }
+.mw-title {
+    font-size: 2.3rem; line-height: 1.3; font-weight: 700; letter-spacing: -.03em;
+    color: var(--mw-text); margin-bottom: .75rem;
+}
+.mw-lead { font-size: 1rem; line-height: 1.7; color: var(--mw-muted); }
+.mw-label { font-size: .8rem; font-weight: 600; color: var(--mw-muted); margin: 2.25rem 0 .15rem; }
+
+[class*="st-key-chip_"], [class*="st-key-chip_"] > div, [class*="st-key-chip_"] button { width: 100% !important; }
+[class*="st-key-chip_"] button {
+    justify-content: flex-start !important;
+    background: transparent !important; border: 1px solid var(--mw-border) !important;
+    border-radius: 10px !important; padding: .75rem 1rem !important;
+    color: var(--mw-text) !important; box-shadow: none !important;
+}
+[class*="st-key-chip_"] button > div { width: 100%; justify-content: flex-start !important; }
+[class*="st-key-chip_"] button p { text-align: left; }
+[class*="st-key-chip_"] button:hover { background: var(--mw-surface) !important; }
+
+.mw-features {
+    display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 2.25rem;
+    border-top: 1px solid var(--mw-border);
+}
+.mw-card { padding: 1.1rem 1rem 0 0; }
+.mw-card-title { color: var(--mw-text); font-weight: 600; font-size: .92rem; margin-bottom: .3rem; }
+.mw-card-desc { color: var(--mw-muted); font-size: .83rem; line-height: 1.6; }
+.mw-footer { color: var(--mw-muted); font-size: .75rem; margin-top: 3rem; }
+
+/* ---------- 채팅 ---------- */
+[data-testid="stChatMessage"] { background: transparent !important; padding: .3rem 0 !important; }
+/* 아바타는 숨기고, 답변은 말풍선 없이 본문처럼 */
+[data-testid="stChatMessageAvatarUser"], [data-testid="stChatMessageAvatarAssistant"] { display: none !important; }
+/* 내 질문: 오른쪽 정렬 + 회색 말풍선 */
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) { flex-direction: row-reverse; }
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) [data-testid="stChatMessageContent"] {
+    flex: 0 1 auto; max-width: 80%; margin: 0 0 0 auto !important;
+    background: var(--mw-surface); border-radius: 16px; padding: .65rem 1rem;
+}
+
+/* ---------- 평가 줄 (👍 👎 🔍): 답변 바로 아래에 붙도록 ---------- */
+[data-testid="stHorizontalBlock"]:has([class*="st-key-fb_"]) {
+    flex-wrap: nowrap !important; gap: 0.1rem !important; align-items: center;
+    margin-top: -.6rem;
+}
+[data-testid="stHorizontalBlock"]:has([class*="st-key-fb_"]) > [data-testid="stColumn"] {
+    flex: 0 0 auto !important; width: auto !important; min-width: 0 !important;
+}
+[class*="st-key-fb_"] button {
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    padding: 0.05rem 0.4rem !important; min-height: 0 !important; opacity: 0.5;
+    filter: grayscale(1); transition: opacity 0.15s;
+}
+[class*="st-key-fb_"] button:hover { opacity: 1; }
+.fb-note { font-size: 0.8rem; color: var(--mw-muted); white-space: nowrap; }
+
+/* ---------- 하단 입력창 ---------- */
+[data-testid="stBottom"], [data-testid="stBottom"] > div, [data-testid="stBottomBlockContainer"] {
+    background: var(--mw-bg) !important;
+}
+[data-testid="stBottomBlockContainer"] { max-width: var(--mw-width) !important; padding-bottom: 1rem !important; }
+[data-testid="stBottomBlockContainer"]::after {
+    content: "밀키웨이는 실수할 수 있어요. 중요한 일정과 공지는 학교 안내로 한 번 더 확인하세요.";
+    display: block; text-align: center; font-size: .72rem; color: var(--mw-muted); margin-top: .5rem;
+}
+
+/* ---------- 모바일 ---------- */
+@media (max-width: 640px) {
+    .mw-brand-sub { display: none; }
+    .mw-title { font-size: 1.8rem; }
+    .mw-hero { padding-top: 1.5rem; }
+    .mw-features { grid-template-columns: 1fr; }
+    .mw-card { padding-right: 0; }
+    [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) [data-testid="stChatMessageContent"] { max-width: 88%; }
+}
+</style>
+"""
+
+NAV_HTML = """
+<div class="mw-nav"><div class="mw-nav-inner">
+<div class="mw-brand"><span class="mw-brand-name">밀키웨이</span><span class="mw-brand-sub">산청고등학교 AI 챗봇</span></div>
+</div></div>
+"""
+
+HERO_HTML = """
+<div class="mw-hero">
+<div class="mw-title">궁금한 학교생활,<br>밀키웨이에게 물어보세요</div>
+<div class="mw-lead">급식, 날씨, 시간표부터 학교생활 안내까지. 질문을 입력하면 바로 답해 드려요.</div>
+</div>
+<div class="mw-label">이렇게 물어보세요</div>
+"""
+
+FEATURES_HTML = """
+<div class="mw-features">
+<div class="mw-card"><div class="mw-card-title">급식 · 시간표</div><div class="mw-card-desc">"그럼 내일은?"처럼 이어서 물어봐도 앞의 질문을 기억해요.</div></div>
+<div class="mw-card"><div class="mw-card-title">학교생활 안내</div><div class="mw-card-desc">학교 행사, 동아리, 규정처럼 자주 묻는 질문에 답해요.</div></div>
+<div class="mw-card"><div class="mw-card-title">답변 평가</div><div class="mw-card-desc">답변 아래 👍 👎로 평가하고, 🔍로 더 자세한 답을 받아보세요.</div></div>
+</div>
+<div class="mw-footer">산청고등학교 AI 챗봇 밀키웨이</div>
+"""
+
+
+def reset_conversation():
+    """💡 [사이트 UI] '새 대화' 버튼: 대화 기록과 맥락 정보를 모두 비웁니다."""
+    st.session_state.messages = []
+    st.session_state.last_topic = None
+    st.session_state.last_suggestion = None
+    st.session_state.last_intent = None
+    st.session_state.last_class = None
+    st.session_state.latest_feedback = None
+    st.session_state.pending_detail = None
+    st.session_state.pending_prompt = None
+
+
+def queue_prompt(text):
+    """💡 [사이트 UI] '빠른 질문' 버튼을 누르면 그 질문을 다음 실행에서 처리하도록 예약합니다."""
+    st.session_state.pending_prompt = text
+
+
+# 💡 모델/DB를 불러오기 '전에' 디자인부터 그려서, 첫 접속 로딩 중에도 사이트 모양이 보이게 합니다.
+st.markdown(SITE_CSS, unsafe_allow_html=True)
+st.markdown(NAV_HTML, unsafe_allow_html=True)
+st.button("＋ 새 대화", key="new_chat", on_click=reset_conversation)
 
 
 # ==========================================
@@ -70,6 +293,7 @@ def scroll_to_bottom():
             function getMainContainer() {
                 const doc = window.parent.document;
                 return (
+                    doc.querySelector('[data-testid="stAppScrollToBottomContainer"]') ||
                     doc.querySelector('[data-testid="stMain"]') ||
                     doc.querySelector('section[data-testid="stMain"]') ||
                     doc.querySelector('[data-testid="stAppViewContainer"] section.main') ||
@@ -88,6 +312,38 @@ def scroll_to_bottom():
             [0, 50, 150, 300, 600].forEach(function(delay) {
                 setTimeout(scrollToBottom, delay);
             });
+        })();
+        </script>
+        """,
+        height=0,
+    )
+
+
+def scroll_to_top():
+    """
+    💡 [사이트 UI] 최신 Streamlit은 입력창이 있으면 화면을 자동으로 맨 아래에 붙여 둡니다.
+    첫 화면에서는 소개 문구부터 보여야 하므로 맨 위로 올려줍니다.
+    """
+    components.html(
+        """
+        <script>
+        (function() {
+            const doc = window.parent.document;
+            const el =
+                doc.querySelector('[data-testid="stAppScrollToBottomContainer"]') ||
+                doc.querySelector('[data-testid="stMain"]');
+            if (!el) { return; }
+            // 사용자가 직접 스크롤하기 전까지 약 3초 동안, 내용이 늘어날 때마다 맨 위로 되돌립니다.
+            let userMoved = false;
+            const stop = function() { userMoved = true; };
+            ['wheel', 'touchstart', 'keydown'].forEach(function(ev) {
+                doc.addEventListener(ev, stop, { once: true, passive: true });
+            });
+            const toTop = function() { if (!userMoved) { el.scrollTop = 0; } };
+            const ro = new ResizeObserver(toTop);
+            if (el.firstElementChild) { ro.observe(el.firstElementChild); }
+            [0, 100, 300, 700, 1200].forEach(function(delay) { setTimeout(toTop, delay); });
+            setTimeout(function() { ro.disconnect(); }, 3000);
         })();
         </script>
         """,
@@ -421,29 +677,20 @@ def send_feedback(fb: dict, vote: str):
 # ==========================================
 # 4. Streamlit UI 구성
 # ==========================================
-# 평가 줄이 좁은 화면(모바일)에서도 세로로 쌓이지 않고 한 줄로 유지되도록 하는 최소한의 CSS
-st.markdown(
-    """
-    <style>
-    [data-testid="stHorizontalBlock"]:has([class*="st-key-fb_"]) {
-        flex-wrap: nowrap !important; gap: 0.1rem !important; align-items: center;
-    }
-    [data-testid="stHorizontalBlock"]:has([class*="st-key-fb_"]) > [data-testid="stColumn"] {
-        flex: 0 0 auto !important; width: auto !important; min-width: 0 !important;
-    }
-    [class*="st-key-fb_"] button {
-        background: transparent !important; border: none !important; box-shadow: none !important;
-        padding: 0.05rem 0.45rem !important; min-height: 0 !important; opacity: 0.6;
-        transition: opacity 0.15s, transform 0.15s;
-    }
-    [class*="st-key-fb_"] button:hover {opacity: 1; transform: scale(1.15);}
-    .fb-note {font-size: 0.8rem; opacity: 0.65; white-space: nowrap;}
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-st.title("AI 챗봇 밀키웨이")
+def render_landing():
+    """💡 [사이트 UI] 대화가 비어 있을 때 보여주는 첫 화면 (소개 + 빠른 질문 + 기능 카드)."""
+    st.markdown(HERO_HTML, unsafe_allow_html=True)
+    for row_start in range(0, len(QUICK_PROMPTS), 2):
+        cols = st.columns(2, gap="small")
+        for col, prompt in zip(cols, QUICK_PROMPTS[row_start:row_start + 2]):
+            with col:
+                st.button(
+                    prompt,
+                    key=f"chip_{row_start}_{prompt}",
+                    on_click=queue_prompt,
+                    args=(prompt,),
+                )
+    st.markdown(FEATURES_HTML, unsafe_allow_html=True)
 
 
 def render_feedback_row(i: int, msg: dict):
@@ -498,6 +745,18 @@ def add_assistant_message(text):
         render_feedback_row(idx, msg)
 
 
+# 💡 입력창은 항상 열려 있습니다. (평가는 선택 사항이며 입력을 막지 않습니다)
+# 입력창은 화면 맨 아래에 고정되므로, 첫 화면을 보여줄지 결정하려고 여기서 먼저 읽습니다.
+user_input = st.chat_input("밀키웨이에게 무엇이든 물어보세요...")
+if not user_input and st.session_state.pending_prompt:
+    # '빠른 질문' 버튼으로 들어온 질문은 직접 입력한 것과 똑같이 처리합니다.
+    user_input = st.session_state.pending_prompt
+    st.session_state.pending_prompt = None
+
+# 대화가 아직 없으면 첫 화면(랜딩)을 보여줍니다.
+if not st.session_state.messages and not user_input:
+    render_landing()
+
 # 지난 대화 다시 그리기 (평가 대상 답변 아래에는 평가 줄을 함께)
 for i, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
@@ -515,9 +774,6 @@ if st.session_state.pending_detail is not None:
         with st.chat_message("assistant"):
             detail_text = st.write_stream(stream_detail_answer(fb))
         add_assistant_message(detail_text)
-
-# 💡 입력창은 항상 열려 있습니다. (평가는 선택 사항이며 입력을 막지 않습니다)
-user_input = st.chat_input("메시지를 입력하세요...")
 
 if user_input:
     st.session_state.messages.append({"role": "user", "content": user_input})
@@ -577,6 +833,10 @@ if user_input:
     add_assistant_message(full_response)
 
 # ==========================================
-# 💡 [자동 스크롤] 스크립트가 끝나는 마지막 지점에서 항상 실행됩니다.
+# 💡 [자동 스크롤] 대화가 있을 때만 맨 아래로 내립니다.
+# (첫 화면에서는 소개 문구가 위로 밀려 올라가지 않도록 스크롤하지 않습니다)
 # ==========================================
-scroll_to_bottom()
+if st.session_state.messages:
+    scroll_to_bottom()
+else:
+    scroll_to_top()
