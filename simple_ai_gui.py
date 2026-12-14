@@ -277,6 +277,19 @@ st.markdown(SITE_CSS, unsafe_allow_html=True)
 st.markdown(NAV_HTML, unsafe_allow_html=True)
 st.button("＋ 새 대화", key="new_chat", on_click=reset_conversation)
 
+# 💡 입력창은 항상 열려 있습니다. (평가는 선택 사항이며 입력을 막지 않습니다)
+# 입력창은 화면 맨 아래에 고정되므로, 첫 화면을 보여줄지 결정하려고 여기서 먼저 읽습니다.
+user_input = st.chat_input("밀키웨이에게 무엇이든 물어보세요...")
+if not user_input and st.session_state.pending_prompt:
+    # '빠른 질문' 버튼으로 들어온 질문은 직접 입력한 것과 똑같이 처리합니다.
+    user_input = st.session_state.pending_prompt
+    st.session_state.pending_prompt = None
+
+# 💡 [사이트 UI] 첫 화면 자리. 질문이 들어오면 이 자리가 '즉시' 비워져서,
+# 답변이 나오는 동안 이전 첫 화면(버튼·소개)이 흐릿하게 남아 있지 않습니다.
+show_landing = not st.session_state.messages and not user_input
+landing_slot = st.empty()
+
 
 # ==========================================
 # 💡 [자동 스크롤] rerun 시 최상단으로 튀는 문제 방지
@@ -745,17 +758,10 @@ def add_assistant_message(text):
         render_feedback_row(idx, msg)
 
 
-# 💡 입력창은 항상 열려 있습니다. (평가는 선택 사항이며 입력을 막지 않습니다)
-# 입력창은 화면 맨 아래에 고정되므로, 첫 화면을 보여줄지 결정하려고 여기서 먼저 읽습니다.
-user_input = st.chat_input("밀키웨이에게 무엇이든 물어보세요...")
-if not user_input and st.session_state.pending_prompt:
-    # '빠른 질문' 버튼으로 들어온 질문은 직접 입력한 것과 똑같이 처리합니다.
-    user_input = st.session_state.pending_prompt
-    st.session_state.pending_prompt = None
-
-# 대화가 아직 없으면 첫 화면(랜딩)을 보여줍니다.
-if not st.session_state.messages and not user_input:
-    render_landing()
+# 대화가 아직 없으면 위에서 잡아둔 자리에 첫 화면(랜딩)을 그립니다.
+if show_landing:
+    with landing_slot.container():
+        render_landing()
 
 # 지난 대화 다시 그리기 (평가 대상 답변 아래에는 평가 줄을 함께)
 for i, msg in enumerate(st.session_state.messages):
